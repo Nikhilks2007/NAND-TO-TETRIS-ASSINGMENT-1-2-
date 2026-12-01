@@ -1,0 +1,85 @@
+
+/**
+ * Capstone Project: Make the Computer Draw a Box
+ * Student: Nikhil kumar Singh
+ * Roll No: 2501010151
+ *
+ * Part A: Hack CPU Implementation
+ *
+ * Implements the Hack CPU according to the Nand2Tetris
+ * Hack machine language specification.
+ */
+
+// Hack CPU implementation
+
+CHIP CPU {
+    IN  inM[16],          // Data read from selected memory address
+        instruction[16],  // 16-bit A- or C-instruction from ROM
+        reset;            // Resets program counter when asserted
+
+    OUT outM[16],         // Value to write to memory
+        writeM,           // Asserted when writing to M
+        addressM[15],     // Target 15-bit memory address
+        pc[15];           // Next instruction address
+
+    PARTS:
+    // Opcode bit 15 is 0 for A-instructions and 1 for C-instructions
+    Not(in=instruction[15], out=isAInst);
+
+    // Select instruction literal (sel=1) or ALU result (sel=0) for A-register
+    Mux16(a=aluResult, b=instruction, sel=isAInst, out=aRegInput);
+
+    // Update A-register on A-instructions or C-instructions with dest bit d1 (instruction[5])
+    Or(a=isAInst, b=instruction[5], out=loadA);
+    ARegister(in=aRegInput, load=loadA, out=aRegOut, out[0..14]=addressM);
+
+    // Update D-register only on C-instructions with dest bit d2 (instruction[4])
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluResult, load=loadD, out=dRegOut);
+
+    // Use M instead of A as the second ALU operand when C-instruction has a-bit (instruction[12]) = 1
+    And(a=instruction[15], b=instruction[12], out=useMemory);
+    Mux16(a=aRegOut, b=inM, sel=useMemory, out=aluY);
+
+    // Compute ALU result and status flags
+    ALU(
+        x=dRegOut,
+        y=aluY,
+        zx=instruction[11],
+        nx=instruction[10],
+        zy=instruction[9],
+        ny=instruction[8],
+        f=instruction[7],
+        no=instruction[6],
+        out=aluResult,
+        out=outM,
+        zr=isZero,
+        ng=isNeg
+    );
+
+    // Write to memory only on C-instructions with dest bit d3 (instruction[3]) = 1
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // Evaluate jump flags: JLT (bit 2), JEQ (bit 1), JGT (bit 0)
+    And(a=instruction[2], b=isNeg, out=ltMatch);
+    And(a=instruction[1], b=isZero, out=eqMatch);
+
+    Or(a=isZero, b=isNeg, out=notPositive);
+    Not(in=notPositive, out=isPos);
+    And(a=instruction[0], b=isPos, out=gtMatch);
+
+    Or(a=ltMatch, b=eqMatch, out=leOrEq);
+    Or(a=leOrEq, b=gtMatch, out=jumpConditionMet);
+
+    // Jump only when executing a C-instruction and jump condition holds; otherwise increment PC
+    And(a=instruction[15], b=jumpConditionMet, out=loadPc);
+    Not(in=loadPc, out=incPc);
+
+    PC(
+        in=aRegOut,
+        load=loadPc,
+        inc=incPc,
+        reset=reset,
+        out[0..14]=pc
+    );
+}
